@@ -406,7 +406,7 @@ class ActionOutcomes(unittest.TestCase):
 
     @unittest.skipUnless(find_spec("agents"), "OpenAI Agents SDK not installed")
     def test_native_openai_tool_invocation(self) -> None:
-        from agents import ToolContext
+        from agents.tool_context import ToolContext
         from agent_roi.adapters.refunds import openai_agents_tools
 
         tool, status = openai_agents_tools(RefundWorkflow(self.db))
