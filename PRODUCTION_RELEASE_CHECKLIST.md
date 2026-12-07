@@ -1,19 +1,20 @@
-# Agent-ROI 2.0 production release checklist
+# Agent-ROI production release checklist
 
 ## Repository and package
 
 - [ ] Source is committed to a protected GitHub repository.
-- [ ] CI passes on Python 3.10-3.13.
+- [ ] CI passes on Python 3.10–3.13 and the live integration job passes on the exact release SHA.
 - [ ] Combined coverage is at least 98%.
-- [ ] Wheel and source distribution pass `twine check`.
-- [ ] Clean-wheel installation and `pip check` pass.
-- [ ] TestPyPI installation passes.
-- [ ] PyPI Trusted Publisher is configured for `release.yml` and environment `pypi`.
-- [ ] Signed tag `v2.0.0` is approved.
+- [ ] Package metadata, runtime fallback, Helm chart and application versions, changelog, and tag agree.
+- [ ] One wheel and one source distribution pass `twine check --strict`, clean installation, and `pip check`.
+- [ ] The staged wheel and sdist match the build hashes and pass installed-package smoke tests.
+- [ ] Trusted Publishing on both indexes points to `release.yml` and the matching environment.
+- [ ] The required reviewer approves the `pypi` job after `verify-testpypi` passes.
+- [ ] PyPI files match the recorded hashes, and the fresh public install and GitHub release assets are verified.
 
 ## Container and supply chain
 
-- [ ] GHCR image is built from the release tag.
+- [ ] For a container release, manually run the GHCR workflow on the verified version tag.
 - [ ] Multi-architecture digest is recorded.
 - [ ] SBOM and provenance attestation exist.
 - [ ] Image vulnerability scan meets policy.

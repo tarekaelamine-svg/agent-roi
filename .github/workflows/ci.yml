@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: Expected version tag for a release build
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -77,9 +83,11 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install build twine
           python -m build
-          python -m twine check dist/*
+          python -m twine check --strict dist/*
       - name: Validate release metadata
-        run: python scripts/verify_release.py --dist-dir dist
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: python scripts/verify_release.py --dist-dir dist --expected-tag "$RELEASE_TAG"
       - name: Install wheel in clean environment
         run: |
           python -m venv .wheel-venv
@@ -87,11 +95,8 @@ jobs:
           WHEEL="$(find dist -name '*.whl' -print -quit)"
           .wheel-venv/bin/python -m pip install "$WHEEL"
           .wheel-venv/bin/python -m pip check
-          .wheel-venv/bin/agent-roi --version
-          .wheel-venv/bin/agent-roi readiness describe
-          .wheel-venv/bin/python -m agent_roi
-          .wheel-venv/bin/python -c 'from agent_roi import demo, preview_refund; assert "$24.00" in demo(); assert preview_refund(6000)["active"]["code"] == "amount_out_of_range"'
-          .wheel-venv/bin/agent-roi demo --json
+          VERSION="${WHEEL#dist/agent_roi-}"
+          .wheel-venv/bin/python scripts/smoke_distribution.py --version "${VERSION%-py3-none-any.whl}"
           .wheel-venv/bin/agent-roi refund --db "$RUNNER_TEMP/refund-preview.sqlite3" check ORDER-1042 2400 --candidate-limit-cents 2000
           .wheel-venv/bin/python examples/evaluate_refunds.py --candidate-limit-cents 2000
           .wheel-venv/bin/python -m pip install "${WHEEL}[enterprise]"
@@ -99,11 +104,24 @@ jobs:
           .wheel-venv/bin/agent-roi-control-plane --version
           .wheel-venv/bin/agent-roi-db --help >/dev/null
           .wheel-venv/bin/agent-roi-outbox --help >/dev/null
+      - name: Install sdist in clean environment
+        run: |
+          python -m venv .sdist-venv
+          SDIST="$(find dist -name '*.tar.gz' -print -quit)"
+          .sdist-venv/bin/python -m pip install "$SDIST"
+          .sdist-venv/bin/python -m pip check
+          VERSION="${SDIST#dist/agent_roi-}"
+          .sdist-venv/bin/python scripts/smoke_distribution.py --version "${VERSION%.tar.gz}"
       - name: Upload distributions
         uses: actions/upload-artifact@v7
         with:
           name: python-distributions
           path: dist/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-checksums
+          path: release-output/SHA256SUMS.txt
           if-no-files-found: error
 
   action-integrations:
@@ -129,6 +147,15 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: python -m pip install -e ".[mcp,openai-agents,langgraph,postgres]"
-      - run: python -m unittest discover -s tests -p test_action_outcomes.py -v
+      - name: Validate live integrations
+        run: |
+          python - <<'PY'
+          import unittest
+
+          tests = unittest.defaultTestLoader.discover("tests", pattern="test_action_outcomes.py")
+          result = unittest.TextTestRunner(verbosity=2).run(tests)
+          if not result.testsRun or not result.wasSuccessful() or result.skipped:
+              raise SystemExit("Integration job requires all action outcome tests to run and pass")
+          PY
         env:
           AGENT_ROI_TEST_POSTGRES_DSN: postgresql://agentroi:local-ci-only@localhost:5432/agentroi

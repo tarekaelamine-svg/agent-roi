@@ -8,43 +8,71 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: python-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  build:
+  validate:
+    uses: ./.github/workflows/ci.yml
+    with:
+      release_tag: ${{ github.ref_name }}
+
+  publish-testpypi:
+    needs: validate
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/agent-roi/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: python-distributions
+          path: dist
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-checksums
+      - name: Verify distribution hashes
+        working-directory: dist
+        run: sha256sum --strict -c ../SHA256SUMS.txt
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  verify-testpypi:
+    needs: publish-testpypi
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - name: Verify tag and test
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,enterprise]"
-          python -m pip install build twine
-          python -m pip check
-          python scripts/verify_release.py --expected-tag "${GITHUB_REF_NAME}"
-          pytest --cov=agent_roi --cov-branch --cov-fail-under=98
-          python -m build
-          python -m twine check dist/*
-          python scripts/verify_release.py --dist-dir dist --expected-tag "${GITHUB_REF_NAME}"
-          mkdir -p release-output
-          sha256sum dist/* > release-output/SHA256SUMS.txt
-      - uses: actions/upload-artifact@v7
-        with:
-          name: python-distributions
-          path: dist/*
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/download-artifact@v7
         with:
           name: release-checksums
-          path: release-output/SHA256SUMS.txt
-          if-no-files-found: error
+      - name: Download and verify published distributions
+        run: >-
+          python scripts/verify_index_release.py
+          --index testpypi --version "${GITHUB_REF_NAME#v}"
+          --checksums SHA256SUMS.txt --dest staged
+      - name: Smoke-test the staged install
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          python -m venv .stage-wheel-venv
+          .stage-wheel-venv/bin/python -m pip install "staged/agent_roi-${VERSION}-py3-none-any.whl"
+          .stage-wheel-venv/bin/python -m pip check
+          .stage-wheel-venv/bin/python scripts/smoke_distribution.py --version "$VERSION"
+          python -m venv .stage-sdist-venv
+          .stage-sdist-venv/bin/python -m pip install "staged/agent_roi-${VERSION}.tar.gz"
+          .stage-sdist-venv/bin/python -m pip check
+          .stage-sdist-venv/bin/python scripts/smoke_distribution.py --version "$VERSION"
 
   publish-pypi:
-    needs: build
+    needs: verify-testpypi
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -56,14 +84,48 @@ jobs:
         with:
           name: python-distributions
           path: dist
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-checksums
+      - name: Verify distribution hashes
+        working-directory: dist
+        run: sha256sum --strict -c ../SHA256SUMS.txt
       - uses: pypa/gh-action-pypi-publish@release/v1
 
-  github-release:
+  verify-pypi:
     needs: publish-pypi
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-checksums
+      - name: Verify public distributions
+        run: >-
+          python scripts/verify_index_release.py
+          --index pypi --version "${GITHUB_REF_NAME#v}"
+          --checksums SHA256SUMS.txt --dest published
+      - name: Smoke-test the public install
+        run: |
+          python -m venv .public-venv
+          .public-venv/bin/python -m pip install "published/agent_roi-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+          .public-venv/bin/python -m pip check
+          .public-venv/bin/python scripts/smoke_distribution.py --version "${GITHUB_REF_NAME#v}"
+
+  github-release:
+    needs: verify-pypi
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
           name: python-distributions
@@ -75,11 +137,14 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh release create "${GITHUB_REF_NAME}"
-          dist/*
-          release-output/SHA256SUMS.txt
-          --repo "${GITHUB_REPOSITORY}"
-          --verify-tag
-          --generate-notes
-          --title "Agent-ROI ${GITHUB_REF_NAME#v}"
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v heading="## $VERSION" '
+            $0 == heading { writing = 1; next }
+            writing && /^## / { exit }
+            writing { print }
+          ' CHANGELOG.md > release-output/notes.md
+          test -s release-output/notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* release-output/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Agent-ROI $VERSION" \
+            --notes-file release-output/notes.md

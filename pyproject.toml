@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-roi"
-version = "2.0.1"
-description = "Controls for agent tool calls, approval workflows, and cost and outcome records"
+version = "2.1.0"
+description = "Diagnose agent release readiness and track governed tool outcomes and costs"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

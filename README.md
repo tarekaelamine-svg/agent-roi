@@ -1,11 +1,31 @@
 # Agent-ROI
 
-Add policy checks to agent tool calls, approve the exact action, and record what the destination system confirmed and what it cost.
+Get an R1–R4 risk tier and a checklist for your agent from four inputs. As the code matures, attach evidence to each revision and see what still needs work before rollout.
 
-Install from this checkout, then run one command.
+## Diagnose an agent
 
 ```sh
-python -m pip install .
+python -m pip install agent-roi==2.1.0
+```
+
+```python
+from agent_roi import roi_diagnose_agent
+
+result = roi_diagnose_agent(
+    use_case="transaction_processing",
+    action_mode="execute_automatically",
+    rollout_scope="production",
+    failure_impact="material_reversible",
+)
+print(result["risk_tier"])  # R3
+print(result["next_steps"][0])  # Run tests and attach the results for this revision.
+```
+
+For this refund agent, the checklist also asks the team to verify that an interrupted request produces exactly one refund after retry. Use [the readiness guide](docs/AGENT_READINESS.md) to turn test results into evidence and see which checks remain. Scores reflect evidence supplied for the same ruleset and check set. Your team owns the deployment decision.
+
+## Try the refund workflow
+
+```sh
 python -m agent_roi
 ```
 
@@ -45,9 +65,9 @@ Use `agent-roi readiness describe` to discover the readiness CLI and its JSON in
 | Interface | What the agent gets |
 |---|---|
 | JSON CLI | `agent-roi refund --db refunds.db propose ORDER-1042 2400` and `agent-roi refund --db refunds.db status REQUEST_ID` |
-| MCP stdio | Install with `python -m pip install ".[mcp]"` and configure the host to launch `agent-roi-mcp --db refunds.db` |
-| OpenAI Agents SDK | Install with `python -m pip install ".[openai-agents]"` and pass `openai_agents_tools(workflow)` to the SDK's `Agent(tools=...)` |
-| LangGraph | Install with `python -m pip install ".[langgraph]"` and pass `langgraph_tools(workflow)` to a `ToolNode` or bind them to your model |
+| MCP stdio | Install with `python -m pip install "agent-roi[mcp]==2.1.0"` and configure the host to launch `agent-roi-mcp --db refunds.db` |
+| OpenAI Agents SDK | Install with `python -m pip install "agent-roi[openai-agents]==2.1.0"` and pass `openai_agents_tools(workflow)` to the SDK's `Agent(tools=...)` |
+| LangGraph | Install with `python -m pip install "agent-roi[langgraph]==2.1.0"` and pass `langgraph_tools(workflow)` to a `ToolNode` or bind them to your model |
 
 The Python helpers live in `agent_roi.adapters.refunds` and accept a `RefundWorkflow` from `agent_roi.refunds`. The two exposed tools propose and check status. A trusted operator uses `agent-roi refund --db refunds.db approve REQUEST_ID` or `reject REQUEST_ID`. A trusted worker uses `execute REQUEST_ID`. Each command is a separate process and can reopen the same database. Keep the operator CLI and database write access out of an untrusted agent's environment.
 
