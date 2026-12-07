@@ -146,6 +146,9 @@ def verify_wheel(path: Path, version: str) -> None:
         )
         assert record_name is not None, "Wheel has no dist-info/RECORD file"
         assert archive.read(record_name).strip(), "Wheel RECORD is empty"
+        assert "agent_roi/schemas/refund-receipt-v1.json" in archive.namelist(), (
+            "Wheel is missing the versioned refund receipt schema"
+        )
 
 
 def verify_sdist(path: Path, version: str) -> None:
@@ -155,6 +158,9 @@ def verify_sdist(path: Path, version: str) -> None:
         names = archive.getnames()
         assert any(name.startswith(prefix) for name in names), "Invalid sdist root directory"
         assert f"{prefix}pyproject.toml" in names, "sdist is missing pyproject.toml"
+        assert f"{prefix}src/agent_roi/schemas/refund-receipt-v1.json" in names, (
+            "Source distribution is missing the versioned refund receipt schema"
+        )
 
 
 def verify_dist(dist_dir: Path, version: str) -> list[Path]:

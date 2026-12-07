@@ -313,18 +313,18 @@ def test_controlled_http_remaining_paths(monkeypatch) -> None:
         def __enter__(self): return self
         def __exit__(self, *args): return False
         def read(self, size): return b"abc"
-    monkeypatch.setattr("agent_roi.adapters.http.urlrequest.urlopen", lambda *a, **k: TextResponse())
+    monkeypatch.setattr("agent_roi.adapters.http._open_https", lambda *a, **k: TextResponse())
     result = ControlledHTTPAdapter(allowed_hosts={"api.example.com"}, max_response_bytes=3).request("https://api.example.com")
     assert result == {"status": 201, "headers": {"Content-Type": "text/plain", "X": "y"}, "body": "abc"}
 
     class LargeResponse(TextResponse):
         def read(self, size): return b"abcd"
-    monkeypatch.setattr("agent_roi.adapters.http.urlrequest.urlopen", lambda *a, **k: LargeResponse())
+    monkeypatch.setattr("agent_roi.adapters.http._open_https", lambda *a, **k: LargeResponse())
     with pytest.raises(ValueError, match="response"):
         adapter.request("https://api.example.com")
 
     exc = urlerror.HTTPError("https://api.example.com", 500, "bad", {}, io.BytesIO(b"failure"))
-    monkeypatch.setattr("agent_roi.adapters.http.urlrequest.urlopen", lambda *a, **k: (_ for _ in ()).throw(exc))
+    monkeypatch.setattr("agent_roi.adapters.http._open_https", lambda *a, **k: (_ for _ in ()).throw(exc))
     with pytest.raises(RuntimeError, match="HTTP 500"):
         ControlledHTTPAdapter(allowed_hosts={"api.example.com"}).request("https://api.example.com")
 

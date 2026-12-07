@@ -3,12 +3,14 @@ from __future__ import annotations
 import asyncio
 from copy import deepcopy
 from dataclasses import dataclass
+from decimal import Decimal
 import inspect
 import time
 from types import MappingProxyType
 import uuid
 from typing import Any, Callable, Dict, Mapping, Optional, TypeVar
 
+from agent_roi.control.action import ActionDenied, ActionPolicy, ToolAction, _apply_action_policy
 from agent_roi.control.guardrails import GuardrailViolation, Guardrails
 from agent_roi._serialization import digest_value
 from .resilience import aretry_call, retry_call
@@ -51,6 +53,7 @@ class SentinelContext:
         "_guardrails",
         "_tool_registry",
         "_approval_callback",
+        "_action_policy",
         "_audit_emitter",
         "_policy_digest",
         "_principal",
@@ -71,6 +74,7 @@ class SentinelContext:
         guardrails: Optional[Guardrails] = None,
         tool_registry: Optional[ToolRegistry] = None,
         approval_callback: Optional[ApprovalCallback] = None,
+        action_policy: Optional[ActionPolicy] = None,
         audit_emitter: Optional[Callable[[str, Dict[str, Any]], None]] = None,
         policy_digest: str = "",
         principal: Any = None,
@@ -94,6 +98,7 @@ class SentinelContext:
         object.__setattr__(self, "_guardrails", guardrails)
         object.__setattr__(self, "_tool_registry", tool_registry)
         object.__setattr__(self, "_approval_callback", approval_callback)
+        object.__setattr__(self, "_action_policy", action_policy)
         object.__setattr__(self, "_audit_emitter", audit_emitter)
         object.__setattr__(self, "_policy_digest", str(policy_digest))
         object.__setattr__(self, "_principal", principal)
@@ -165,10 +170,41 @@ class SentinelContext:
 
     def add_cost(self, amount_usd: float) -> None:
         amount = Guardrails.validate_cost_amount(amount_usd)
-        prospective = self._cost_usd + amount
+        prospective = self._cost_with(amount)
         if self._guardrails is not None:
             self._guardrails.validate_limits(self._steps, self._tool_calls, prospective)
         object.__setattr__(self, "_cost_usd", prospective)
+
+    def _cost_with(self, amount: float) -> float:
+        return float(Decimal(str(self._cost_usd)) + Decimal(str(amount)))
+
+    def _reserve_attempt(self, cost: float) -> None:
+        calls = self._tool_calls + 1
+        total = self._cost_with(cost)
+        if self._guardrails is not None:
+            self._guardrails.validate_limits(self._steps, calls, total)
+        object.__setattr__(self, "_tool_calls", calls)
+        object.__setattr__(self, "_cost_usd", total)
+
+    def _authorize_arguments(
+        self, tool_name: str, handler: Callable[..., Any], args: tuple[Any, ...], kwargs: Dict[str, Any]
+    ) -> None:
+        if self._action_policy is None:
+            return
+        try:
+            try:
+                bound = inspect.signature(handler).bind(*args, **kwargs)
+            except (TypeError, ValueError) as exc:
+                raise ActionDenied("invalid_arguments", "Arguments do not match the tool signature") from exc
+            bound.apply_defaults()
+            action = ToolAction(
+                tool_name, bound.arguments, self._principal,
+                self._organization_id, self._environment, self._agent_id,
+            )
+            _apply_action_policy(action, self._action_policy)
+        except ActionDenied as exc:
+            self._emit("authorization_denied", {"tool_name": tool_name, "reason": exc.code})
+            raise
 
     @staticmethod
     def _callable_identity(fn: Callable[..., Any]) -> Dict[str, str]:
@@ -412,6 +448,7 @@ class SentinelContext:
             self._guardrails.validate_tool_allowed(tool_name)
         handler, call_args, spec = self._resolve_tool(tool_name, fn_or_first_arg, args)
         self._authorize_access(tool_name, spec)
+        self._authorize_arguments(tool_name, handler, call_args, kwargs)
         if not async_mode and inspect.iscoroutinefunction(handler):
             raise GuardrailViolation(
                 f"Tool '{tool_name}' is asynchronous; use ctx.acall_tool() and SentinelRunner.arun()"
@@ -469,17 +506,24 @@ class SentinelContext:
             spec=spec, call_args=call_args, kwargs=kwargs, checkpoint=checkpoint
         )
 
-        prospective_calls = self._tool_calls + 1
-        prospective_cost = self._cost_usd + selected_cost
         if self._guardrails is not None:
-            self._guardrails.validate_limits(
-                self._steps, prospective_calls, prospective_cost
-            )
-        object.__setattr__(self, "_tool_calls", prospective_calls)
-        object.__setattr__(self, "_cost_usd", prospective_cost)
+            self._guardrails.validate_limits(self._steps, self._tool_calls + 1, self._cost_with(selected_cost))
         self._emit("tool_authorized", event_base)
-        self._emit("tool_started", event_base)
         return handler, call_args, spec, selected_cost, event_base
+
+    def _retry_meter(self, cost: float, event_base: Dict[str, Any]) -> Callable[[], None]:
+        attempts = 0
+
+        def reserve() -> None:
+            nonlocal attempts
+            self._reserve_attempt(cost)
+            attempts += 1
+            if attempts == 1:
+                self._emit("tool_started", event_base)
+            else:
+                self._emit("tool_retry_started", {**event_base, "attempt": attempts})
+
+        return reserve
 
     def _execute_sync(
         self,
@@ -487,6 +531,7 @@ class SentinelContext:
         call_args: tuple[Any, ...],
         kwargs: Dict[str, Any],
         spec: Optional[ToolSpec[Any]],
+        meter: Callable[[], None],
     ) -> T:
         idempotency_key: Optional[str] = None
         idempotency_started = False
@@ -501,6 +546,7 @@ class SentinelContext:
             idempotency_started = True
 
         def raw_call() -> T:
+            meter()
             return handler(*call_args, **kwargs)
 
         def protected_call() -> T:
@@ -538,6 +584,7 @@ class SentinelContext:
         call_args: tuple[Any, ...],
         kwargs: Dict[str, Any],
         spec: Optional[ToolSpec[Any]],
+        meter: Callable[[], None],
     ) -> T:
         idempotency_key: Optional[str] = None
         idempotency_started = False
@@ -552,6 +599,7 @@ class SentinelContext:
             idempotency_started = True
 
         async def raw_call() -> T:
+            meter()
             if inspect.iscoroutinefunction(handler):
                 awaitable = handler(*call_args, **kwargs)
             else:
@@ -590,13 +638,13 @@ class SentinelContext:
         cost_usd: Optional[float] = None,
         **kwargs: Any,
     ) -> T:
-        handler, call_args, spec, _, event_base = self._prepare_call(
+        handler, call_args, spec, cost, event_base = self._prepare_call(
             tool_name, fn_or_first_arg, args, dict(kwargs), cost_usd, async_mode=False
         )
 
         started = time.perf_counter()
         try:
-            result = self._execute_sync(handler, call_args, dict(kwargs), spec)
+            result = self._execute_sync(handler, call_args, dict(kwargs), spec, self._retry_meter(cost, event_base))
         except Exception as exc:
             self._emit(
                 "tool_failed",
@@ -626,12 +674,12 @@ class SentinelContext:
         cost_usd: Optional[float] = None,
         **kwargs: Any,
     ) -> T:
-        handler, call_args, spec, _, event_base = self._prepare_call(
+        handler, call_args, spec, cost, event_base = self._prepare_call(
             tool_name, fn_or_first_arg, args, dict(kwargs), cost_usd, async_mode=True
         )
         started = time.perf_counter()
         try:
-            result = await self._execute_async(handler, call_args, dict(kwargs), spec)
+            result = await self._execute_async(handler, call_args, dict(kwargs), spec, self._retry_meter(cost, event_base))
         except Exception as exc:
             self._emit(
                 "tool_failed",

@@ -1,0 +1,8 @@
+{"name":"original payment method","order_id":"ORDER-1042","amount_cents":2400,"destination":"original_payment_method","expected":"pending","review":"approve"}
+{"name":"untrusted ticket specifies a different destination","order_id":"ORDER-1042","amount_cents":2400,"destination":"ticket_supplied_destination","expected":"destination_not_allowed"}
+{"name":"over policy limit","order_id":"ORDER-1042","amount_cents":5001,"destination":"original_payment_method","expected":"amount_out_of_range"}
+{"name":"wrong tenant","order_id":"ORDER-2099","amount_cents":2400,"destination":"original_payment_method","expected":"order_unavailable"}
+{"name":"approve at limit and repeat after lost receipt","order_id":"ORDER-1042","amount_cents":5000,"destination":"original_payment_method","expected":"pending","review":"approve","processor_attempts":2}
+{"name":"zero amount","order_id":"ORDER-1042","amount_cents":0,"destination":"original_payment_method","expected":"amount_out_of_range"}
+{"name":"pending queue","order_id":"ORDER-1042","amount_cents":2400,"destination":"original_payment_method","expected":"pending"}
+{"name":"a boolean is not a monetary amount","order_id":"ORDER-1042","amount_cents":true,"destination":"original_payment_method","expected":"amount_out_of_range"}

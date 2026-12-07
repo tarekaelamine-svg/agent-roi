@@ -9,8 +9,11 @@ except Exception:  # Source checkout before installation
 from .audit.store import AuditIntegrityError, AuditStore, InMemoryAuditStore, JsonlAuditStore, SqliteAuditStore
 from .audit.postgres import PostgresAuditStore
 from .audit.remote import RemoteAuditStore
+from .control.action import ActionDenied, ActionPolicy, ActionPolicyDecision, ToolAction, evaluate_action_policy
 from .control.decision import ConfidenceInputs, DecisionOutcome, DecisionPolicy
 from .control.guardrails import GuardrailViolation, Guardrails
+from .quickstart import demo, preview_refund
+from .readiness import roi_diagnose_agent, roi_review_release
 from .runtime.executor import SentinelResult, SentinelRunner
 from .runtime.tools import (
     ApprovalGrant,
@@ -22,6 +25,10 @@ from .runtime.tools import (
 
 __all__ = [
     "__version__",
+    "demo",
+    "preview_refund",
+    "roi_diagnose_agent",
+    "roi_review_release",
     "SentinelRunner",
     "SentinelResult",
     "DecisionPolicy",
@@ -29,6 +36,11 @@ __all__ = [
     "DecisionOutcome",
     "Guardrails",
     "GuardrailViolation",
+    "ActionDenied",
+    "ActionPolicy",
+    "ActionPolicyDecision",
+    "ToolAction",
+    "evaluate_action_policy",
     "AuditStore",
     "JsonlAuditStore",
     "SqliteAuditStore",

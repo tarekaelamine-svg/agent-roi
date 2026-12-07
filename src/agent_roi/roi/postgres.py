@@ -23,6 +23,7 @@ from .ledger import (
     _ALLOWED_TRANSITIONS,
     _cents_to_money,
     _money_to_cents,
+    _portfolio_estimates,
     _utc_now,
 )
 
@@ -386,9 +387,18 @@ class PostgresROILedger:
         currency_code: str = "",
         agent_id: str = "",
     ) -> dict[str, Any]:
-        opportunities = self.list_opportunities(
-            organization_id=organization_id, agent_id=agent_id, limit=500
-        )
+        with self.connection_factory.connection() as conn:
+            cursor = conn.cursor()
+            try:
+                sql = "SELECT * FROM roi_opportunities WHERE organization_id=%s"
+                params = (organization_id,)
+                if agent_id:
+                    sql += " AND agent_id=%s"
+                    params += (agent_id,)
+                cursor.execute(sql, params)
+                opportunities = tuple(self._row_to_opportunity(row) for row in fetchall_mappings(cursor))
+            finally:
+                cursor.close()
         currencies = {item.currency_code for item in opportunities}
         if currency_code:
             selected = currency_code.upper()
@@ -398,8 +408,6 @@ class PostgresROILedger:
             raise ValueError("Portfolio contains multiple currencies; select currency_code")
         opportunities = tuple(item for item in opportunities if item.currency_code == selected)
         ids = {item.opportunity_id for item in opportunities}
-        forecast_cents = sum(_money_to_cents(item.forecast_value_usd) for item in opportunities)
-        baseline_cents = sum(_money_to_cents(item.baseline_usd) for item in opportunities)
         with self.connection_factory.connection() as conn:
             cursor = conn.cursor()
             try:
@@ -439,8 +447,7 @@ class PostgresROILedger:
             "agent_id": agent_id or None,
             "currency_code": selected,
             "opportunity_count": len(opportunities),
-            "baseline_usd": _cents_to_money(baseline_cents),
-            "forecast_value_usd": _cents_to_money(forecast_cents),
+            **_portfolio_estimates(opportunities),
             "realized_value_usd": _cents_to_money(realized_cents),
             "validated_value_usd": _cents_to_money(validated_cents),
             "total_cost_usd": _cents_to_money(cost_cents),

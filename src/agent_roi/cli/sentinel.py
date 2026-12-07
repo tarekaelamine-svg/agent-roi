@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import sys
 from typing import Optional
 
 from agent_roi import (
@@ -120,9 +121,20 @@ def _build_registry() -> ToolRegistry:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "readiness":
+        from . import readiness
+
+        return readiness.main(argv[1:])
+    if argv and argv[0] in {"demo", "refund-demo", "refund"}:
+        from . import refunds
+
+        entry = refunds.command if argv[0] == "refund" else refunds.demo
+        return entry(argv[1:])
     parser = argparse.ArgumentParser(
         prog="agent-roi",
         description="Guarded FinOps demo with registered tools, audit logging, decision routing, and ROI artifacts.",
+        epilog="Try 'agent-roi readiness describe' for agent-facing JSON commands or 'agent-roi demo' for a quickstart.",
     )
     parser.add_argument(
         "--policy",

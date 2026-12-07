@@ -1,8 +1,9 @@
 include LICENSE README.md CHANGELOG.md TEST_RESULTS.md PRODUCTION_VALIDATION.md SECURITY.md ENTERPRISE_ARCHITECTURE.md PRODUCTION_PUSH_READINESS.md
-recursive-include examples *.py
+recursive-include examples *.py *.jsonl
 recursive-include tests *.py
 recursive-include qa *.py
 recursive-include src/agent_roi/policies *.yaml
+recursive-include src/agent_roi/schemas *.json
 include src/agent_roi/py.typed
 
 recursive-include src/agent_roi/migrations *.sql

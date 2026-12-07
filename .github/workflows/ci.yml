@@ -45,17 +45,24 @@ jobs:
           --cov-report=term-missing
           --cov-report=xml
           --cov-fail-under=98
+          --junitxml=readiness-junit.xml
+      - name: Record revision-scoped test evidence
+        if: matrix.python-version == '3.13'
+        run: agent-roi readiness junit --report readiness-junit.xml --revision "$GITHUB_SHA" > readiness-evidence.json
       - name: Upload coverage report
         if: matrix.python-version == '3.13'
         uses: actions/upload-artifact@v7
         with:
           name: coverage-report
-          path: coverage.xml
+          path: |
+            coverage.xml
+            readiness-junit.xml
+            readiness-evidence.json
           if-no-files-found: error
 
   build:
     name: Build and inspect distributions
-    needs: test
+    needs: [test, action-integrations]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -78,9 +85,17 @@ jobs:
           python -m venv .wheel-venv
           .wheel-venv/bin/python -m pip install --upgrade pip
           WHEEL="$(find dist -name '*.whl' -print -quit)"
-          .wheel-venv/bin/python -m pip install "${WHEEL}[enterprise]"
+          .wheel-venv/bin/python -m pip install "$WHEEL"
           .wheel-venv/bin/python -m pip check
           .wheel-venv/bin/agent-roi --version
+          .wheel-venv/bin/agent-roi readiness describe
+          .wheel-venv/bin/python -m agent_roi
+          .wheel-venv/bin/python -c 'from agent_roi import demo, preview_refund; assert "$24.00" in demo(); assert preview_refund(6000)["active"]["code"] == "amount_out_of_range"'
+          .wheel-venv/bin/agent-roi demo --json
+          .wheel-venv/bin/agent-roi refund --db "$RUNNER_TEMP/refund-preview.sqlite3" check ORDER-1042 2400 --candidate-limit-cents 2000
+          .wheel-venv/bin/python examples/evaluate_refunds.py --candidate-limit-cents 2000
+          .wheel-venv/bin/python -m pip install "${WHEEL}[enterprise]"
+          .wheel-venv/bin/python -m pip check
           .wheel-venv/bin/agent-roi-control-plane --version
           .wheel-venv/bin/agent-roi-db --help >/dev/null
           .wheel-venv/bin/agent-roi-outbox --help >/dev/null
@@ -90,3 +105,30 @@ jobs:
           name: python-distributions
           path: dist/*
           if-no-files-found: error
+
+  action-integrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: agentroi
+          POSTGRES_PASSWORD: local-ci-only
+          POSTGRES_DB: agentroi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install -e ".[mcp,openai-agents,langgraph,postgres]"
+      - run: python -m unittest discover -s tests -p test_action_outcomes.py -v
+        env:
+          AGENT_ROI_TEST_POSTGRES_DSN: postgresql://agentroi:local-ci-only@localhost:5432/agentroi

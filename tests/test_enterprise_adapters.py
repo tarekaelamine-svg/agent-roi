@@ -113,7 +113,7 @@ def test_controlled_http_adapter_enforces_host_method_and_size() -> None:
         def __exit__(self, *args): return False
         def read(self, size): return b'{"ok": true}'
 
-    with patch("agent_roi.adapters.http.urlrequest.urlopen", return_value=Response()):
+    with patch("agent_roi.adapters.http._open_https", return_value=Response()):
         response = adapter.request(
             "https://api.example.com/x", method="POST", json_body={"x": 1}
         )
