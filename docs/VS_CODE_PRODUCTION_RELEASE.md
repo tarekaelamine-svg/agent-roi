@@ -55,10 +55,13 @@ Run the following on the intended version after the workflow and environment set
 $version = '2.1.0'
 $releaseSha = 'PASTE_REVIEWED_MERGE_SHA'
 git fetch origin
-git ls-remote --tags origin "refs/tags/v$version"
+$remoteTag = git ls-remote --tags origin "refs/tags/v$version"
+if ($LASTEXITCODE -ne 0 -or $remoteTag) { throw 'Verify that the remote version tag is available.' }
 git show --no-patch $releaseSha
 git merge-base --is-ancestor $releaseSha origin/main
+if ($LASTEXITCODE -ne 0) { throw 'Use the reviewed merge commit from origin/main.' }
 git tag -a "v$version" $releaseSha -m "Agent-ROI $version"
+if ($LASTEXITCODE -ne 0) { throw 'Resolve the local tag error before pushing.' }
 git push origin "refs/tags/v$version"
 ```
 
