@@ -212,7 +212,7 @@ def smoke_distributions(files: list[Path], version: str) -> None:
             environment = Path(directory) / f"venv-{index}"
             python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
             run(sys.executable, "-m", "venv", str(environment))
-            run(str(python), "-m", "pip", "install", str(distribution))
+            run(str(python), "-m", "pip", "install", "--no-cache-dir", str(distribution))
             run(str(python), "-m", "pip", "check")
             run(str(python), "scripts/smoke_distribution.py", "--version", version)
 

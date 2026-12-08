@@ -18,7 +18,9 @@ def _json_schema(annotation: Any) -> dict[str, Any]:
     if origin is Annotated:
         return _json_schema(args[0])
     if origin in (Union, UnionType):
-        return {"anyOf": [_json_schema(item) for item in args]}
+        variants = [_json_schema(item) for item in args]
+        # An empty schema already accepts every value, including null.
+        return {"anyOf": variants} if all(variants) else {}
     if origin is Literal:
         return {"enum": list(args)}
     if origin is tuple and args and args[-1] is not Ellipsis:

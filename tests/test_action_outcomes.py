@@ -15,7 +15,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from typing import Annotated, Any, Literal, get_type_hints
+from typing import Annotated, Any, Literal, Optional, get_type_hints
 import unittest
 from unittest.mock import patch
 from urllib.request import Request
@@ -84,6 +84,7 @@ class ActionOutcomes(unittest.TestCase):
             aliases: frozenset[str] = frozenset(),
             pair: tuple[str, int] = ("default", 0),
             metadata: Annotated[Any, "provider data"] = None,
+            extra: Optional[Any] = None,
         ):
             return tags
 
@@ -97,6 +98,7 @@ class ActionOutcomes(unittest.TestCase):
         self.assertTrue(props["aliases"]["uniqueItems"])
         self.assertEqual(props["pair"]["prefixItems"], [{"type": "string"}, {"type": "integer"}])
         self.assertEqual(props["metadata"], {})
+        self.assertEqual(props["extra"], {})
 
     def test_sqlite_portfolio_totals_span_pages_and_separate_periods(self) -> None:
         self.check_portfolio(RealizedROILedger(self.db), 101)
