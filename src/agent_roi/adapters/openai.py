@@ -2,24 +2,39 @@ from __future__ import annotations
 
 import inspect
 import json
-from typing import Any, Mapping, get_type_hints
+from collections.abc import Mapping, Sequence
+from types import UnionType
+from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
 
 from agent_roi.runtime.context import SentinelContext
-from agent_roi.runtime.tools import ToolRegistry, ToolSpec
+from agent_roi.runtime.tools import ToolRegistry
 
 
-def _json_type(annotation: Any) -> str:
-    if annotation in {int}:
-        return "integer"
-    if annotation in {float}:
-        return "number"
-    if annotation in {bool}:
-        return "boolean"
-    if annotation in {list, tuple, set, frozenset}:
-        return "array"
-    if annotation in {dict, Mapping}:
-        return "object"
-    return "string"
+def _json_schema(annotation: Any) -> dict[str, Any]:
+    origin = get_origin(annotation)
+    args = get_args(annotation)
+    if annotation is Any:
+        return {}
+    if origin is Annotated:
+        return _json_schema(args[0])
+    if origin in (Union, UnionType):
+        variants = [_json_schema(item) for item in args]
+        # An empty schema already accepts every value, including null.
+        return {"anyOf": variants} if all(variants) else {}
+    if origin is Literal:
+        return {"enum": list(args)}
+    if origin is tuple and args and args[-1] is not Ellipsis:
+        return {"type": "array", "prefixItems": [_json_schema(item) for item in args],
+                "minItems": len(args), "maxItems": len(args)}
+    kind = origin or annotation
+    if kind in (list, tuple, set, frozenset, Sequence):
+        schema = {"type": "array", "items": _json_schema(args[0]) if args else {}}
+        if kind in (set, frozenset):
+            schema["uniqueItems"] = True
+        return schema
+    if kind in (dict, Mapping):
+        return {"type": "object", "additionalProperties": _json_schema(args[1])} if args else {"type": "object"}
+    return {"type": {int: "integer", float: "number", bool: "boolean", type(None): "null"}.get(kind, "string")}
 
 
 class OpenAIAgentsAdapter:
@@ -38,7 +53,7 @@ class OpenAIAgentsAdapter:
             spec = self.registry.require(name)
             signature = inspect.signature(spec.handler)
             try:
-                type_hints = get_type_hints(spec.handler)
+                type_hints = get_type_hints(spec.handler, include_extras=True)
             except Exception:
                 type_hints = {}
             properties: dict[str, Any] = {}
@@ -49,9 +64,7 @@ class OpenAIAgentsAdapter:
                     inspect.Parameter.VAR_KEYWORD,
                 }:
                     continue
-                properties[parameter.name] = {
-                    "type": _json_type(type_hints.get(parameter.name, parameter.annotation)),
-                }
+                properties[parameter.name] = _json_schema(type_hints.get(parameter.name, parameter.annotation))
                 if parameter.default is inspect.Parameter.empty:
                     required.append(parameter.name)
             definitions.append(

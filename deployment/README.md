@@ -57,7 +57,7 @@ The Terraform modules are reference modules and assume customer networking prere
 
 ## Immutable images and release automation
 
-Set `image.digest` in Helm values to deploy an immutable GHCR manifest. When a digest is present, the chart renders `repository@sha256:...`; otherwise it falls back to `repository:tag`. `values-production.example.yaml` documents production-required settings.
+Set `image.digest` in Helm values to deploy an immutable GHCR manifest. Without a digest, the chart uses `image.tag`, which defaults to the chart's application version. `values-production.example.yaml` documents production-required settings.
 
 The release workflows publish a multi-architecture image with an SBOM and GitHub provenance attestation. Validate the digest in staging and use the identical digest in production.
 

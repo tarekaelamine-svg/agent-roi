@@ -1,5 +1,7 @@
 # Agent-ROI 2.0.0 production push readiness
 
+This report covers the 2.0.0 release. Use the [current release runbook](docs/VS_CODE_PRODUCTION_RELEASE.md) and [checklist](PRODUCTION_RELEASE_CHECKLIST.md) for a new release.
+
 ## Prepared in this release
 
 - Python 3.10-3.13 GitHub Actions CI matrix.

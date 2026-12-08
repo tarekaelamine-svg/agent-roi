@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from agent_roi import __version__
 from agent_roi.enterprise.control_plane import (
     ControlPlaneClient,
     ControlPlaneService,
@@ -258,7 +259,7 @@ def test_enterprise_runner_loads_central_policy_and_heartbeats(tmp_path: Path) -
         assert result.output == "ok"
         inventory = service.store.get_agent("acme", "finops-agent", "prod")
         assert inventory["last_heartbeat_utc"]
-        assert inventory["version"] == "2.0.1"
+        assert inventory["version"] == __version__
         assert runner.heartbeat_errors == []
     finally:
         server.should_exit = True

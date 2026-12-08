@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.1.0
+
+Install with `python -m pip install agent-roi==2.1.0`. Run `agent-roi readiness describe` for the four inputs and `python -m agent_roi` for the offline refund demo.
+
+- Added an agent-facing readiness CLI and Python API with deterministic R1–R4 diagnosis, revision-scoped evidence review, and JUnit test evidence import.
+- Added a zero-argument Python demo, a one-argument refund preview, and an offline quickstart through `python -m agent_roi` or `agent-roi demo`.
+- Added an argument-policy preview API, a refund policy comparison command, and candidate-policy replay against example cases.
+- Added a versioned refund response schema and stable references to verified simulator outcomes.
+- Added argument-level tool policies and a support refund simulator with durable review, replay protection, cost receipts, a JSON CLI, an MCP server, and native OpenAI Agents SDK and LangGraph tools.
+- Controlled HTTPS requests reject redirects. Runtime budgets account for retried tool attempts.
+- Portfolio summaries include all opportunities and break out forecasts and baselines by value period. Mixed-period summaries return null for their combined forecast and baseline.
+- Added a plan approval example and a fixture evaluator for comparing policy decisions and checking destination outcomes.
+
+### Upgrading from 2.0.1
+
+- Configure controlled HTTPS calls with the final destination URL and include its hostname in `allowed_hosts`. The adapter now rejects redirects.
+- Portfolio consumers that use the combined forecast or baseline must handle `None` in Python or `null` in JSON. For mixed value periods, read the estimates in `estimates_by_value_period` and compare values within a period.
+- Agent readiness is a Beta diagnostic. Its score reflects the supplied evidence for a revision and ruleset. Your application still owns evaluation and deployment approval.
+
 ## 2.0.0
 
 Agent-ROI 2.0.0 is the consolidated enterprise release. It combines centralized governance and production-deployability capabilities in one major release.

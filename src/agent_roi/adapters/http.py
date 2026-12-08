@@ -10,6 +10,15 @@ from agent_roi._serialization import canonical_json
 from agent_roi.runtime.tools import ToolRegistry, ToolSpec
 
 
+class _RejectRedirects(urlrequest.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        fp.close()
+        raise PermissionError("Controlled HTTP requests do not follow redirects")
+
+
+_open_https = urlrequest.build_opener(_RejectRedirects()).open
+
+
 class ControlledHTTPAdapter:
     """Allowlisted HTTPS transport suitable for registration as a controlled tool."""
 
@@ -62,7 +71,7 @@ class ControlledHTTPAdapter:
             },
         )
         try:
-            with urlrequest.urlopen(req, timeout=self.timeout_seconds) as response:
+            with _open_https(req, timeout=self.timeout_seconds) as response:
                 content = response.read(self.max_response_bytes + 1)
                 if len(content) > self.max_response_bytes:
                     raise ValueError("HTTP response exceeds max_response_bytes")

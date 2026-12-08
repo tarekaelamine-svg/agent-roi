@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agent-ROI refund response version 1",
+  "type": "object",
+  "required": ["schema_version", "status"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "status": {"enum": ["pending", "approved", "rejected", "expired", "completed", "denied"]},
+    "reason": {"type": "string"},
+    "message": {"type": "string"},
+    "source": {"const": "simulated_processor"},
+    "request_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "order_id": {"type": "string"},
+    "amount_cents": {"type": "integer", "minimum": 1},
+    "currency": {"const": "USD"},
+    "destination": {"const": "original_payment_method"},
+    "policy_version": {"type": "string"},
+    "expires_at_epoch_seconds": {"type": "integer"},
+    "reviewer": {"type": ["string", "null"]},
+    "audit_run_id": {"type": "string"},
+    "evidence": {
+      "type": ["object", "null"],
+      "required": ["kind", "reference"],
+      "properties": {
+        "kind": {"const": "simulated_processor_record"},
+        "reference": {"type": "string"}
+      }
+    },
+    "verified_refund_count": {"enum": [0, 1]},
+    "verified_refund_cents": {"type": "integer", "minimum": 0},
+    "processor_attempts": {"type": "integer", "minimum": 0},
+    "processor_cost_cents": {"type": "integer", "minimum": 0},
+    "processor_cost_per_completed_task_cents": {"type": ["integer", "null"], "minimum": 0}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "denied"}}},
+      "then": {"required": ["reason", "message"]},
+      "else": {
+        "required": [
+          "source", "request_id", "order_id", "amount_cents", "currency", "destination",
+          "policy_version", "expires_at_epoch_seconds", "reviewer", "evidence", "verified_refund_count",
+          "verified_refund_cents", "processor_attempts", "processor_cost_cents",
+          "processor_cost_per_completed_task_cents"
+        ]
+      }
+    },
+    {
+      "if": {"properties": {"status": {"const": "completed"}}},
+      "then": {
+        "properties": {
+          "verified_refund_count": {"const": 1},
+          "verified_refund_cents": {"minimum": 1},
+          "processor_attempts": {"minimum": 1},
+          "processor_cost_per_completed_task_cents": {"type": "integer"},
+          "evidence": {"type": "object"}
+        }
+      },
+      "else": {
+        "properties": {
+          "verified_refund_count": {"const": 0},
+          "verified_refund_cents": {"const": 0},
+          "processor_cost_per_completed_task_cents": {"type": "null"},
+          "evidence": {"type": "null"}
+        }
+      }
+    }
+  ]
+}

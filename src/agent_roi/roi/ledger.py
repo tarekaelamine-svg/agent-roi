@@ -135,6 +135,26 @@ class ValueOpportunity:
         }
 
 
+def _portfolio_estimates(opportunities: tuple[ValueOpportunity, ...]) -> dict[str, Any]:
+    baseline: dict[str, int] = {}
+    forecast: dict[str, int] = {}
+    for item in opportunities:
+        period = item.value_period.value
+        baseline[period] = baseline.get(period, 0) + _money_to_cents(item.baseline_usd)
+        forecast[period] = forecast.get(period, 0) + _money_to_cents(item.forecast_value_usd)
+    return {
+        "baseline_usd": _cents_to_money(sum(baseline.values())) if len(baseline) <= 1 else None,
+        "forecast_value_usd": _cents_to_money(sum(forecast.values())) if len(forecast) <= 1 else None,
+        "estimates_by_value_period": {
+            period: {
+                "baseline_usd": _cents_to_money(baseline[period]),
+                "forecast_value_usd": _cents_to_money(forecast[period]),
+            }
+            for period in sorted(baseline)
+        },
+    }
+
+
 class RealizedROILedger:
     """Persistent, evidence-backed enterprise value and cost ledger.
 
@@ -546,7 +566,13 @@ class RealizedROILedger:
         currency_code: str = "",
         agent_id: str = "",
     ) -> dict[str, Any]:
-        opportunities = self.list_opportunities(organization_id=organization_id, agent_id=agent_id)
+        with self._connection() as conn:
+            sql = "SELECT * FROM roi_opportunities WHERE organization_id=?"
+            params = (organization_id,)
+            if agent_id:
+                sql += " AND agent_id=?"
+                params += (agent_id,)
+            opportunities = tuple(self._row_to_opportunity(row) for row in conn.execute(sql, params))
         currencies = {item.currency_code for item in opportunities}
         if currency_code:
             selected = currency_code.upper()
@@ -556,8 +582,6 @@ class RealizedROILedger:
             raise ValueError("Portfolio contains multiple currencies; select currency_code")
         opportunities = tuple(item for item in opportunities if item.currency_code == selected)
         opportunity_ids = {item.opportunity_id for item in opportunities}
-        forecast_cents = sum(_money_to_cents(item.forecast_value_usd) for item in opportunities)
-        baseline_cents = sum(_money_to_cents(item.baseline_usd) for item in opportunities)
 
         with self._connection() as conn:
             values = conn.execute(
@@ -591,8 +615,7 @@ class RealizedROILedger:
             "agent_id": agent_id or None,
             "currency_code": selected,
             "opportunity_count": len(opportunities),
-            "baseline_usd": _cents_to_money(baseline_cents),
-            "forecast_value_usd": _cents_to_money(forecast_cents),
+            **_portfolio_estimates(opportunities),
             "realized_value_usd": _cents_to_money(realized_cents),
             "validated_value_usd": _cents_to_money(validated_cents),
             "total_cost_usd": _cents_to_money(cost_cents),

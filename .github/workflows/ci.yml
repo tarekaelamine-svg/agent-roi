@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: Expected version tag for a release build
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -45,17 +51,24 @@ jobs:
           --cov-report=term-missing
           --cov-report=xml
           --cov-fail-under=98
+          --junitxml=readiness-junit.xml
+      - name: Record revision-scoped test evidence
+        if: matrix.python-version == '3.13'
+        run: agent-roi readiness junit --report readiness-junit.xml --revision "$GITHUB_SHA" > readiness-evidence.json
       - name: Upload coverage report
         if: matrix.python-version == '3.13'
         uses: actions/upload-artifact@v7
         with:
           name: coverage-report
-          path: coverage.xml
+          path: |
+            coverage.xml
+            readiness-junit.xml
+            readiness-evidence.json
           if-no-files-found: error
 
   build:
     name: Build and inspect distributions
-    needs: test
+    needs: [test, action-integrations]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -70,23 +83,79 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install build twine
           python -m build
-          python -m twine check dist/*
+          python -m twine check --strict dist/*
       - name: Validate release metadata
-        run: python scripts/verify_release.py --dist-dir dist
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: python scripts/verify_release.py --dist-dir dist --expected-tag "$RELEASE_TAG"
       - name: Install wheel in clean environment
         run: |
           python -m venv .wheel-venv
           .wheel-venv/bin/python -m pip install --upgrade pip
           WHEEL="$(find dist -name '*.whl' -print -quit)"
+          .wheel-venv/bin/python -m pip install "$WHEEL"
+          .wheel-venv/bin/python -m pip check
+          VERSION="${WHEEL#dist/agent_roi-}"
+          .wheel-venv/bin/python scripts/smoke_distribution.py --version "${VERSION%-py3-none-any.whl}"
+          .wheel-venv/bin/agent-roi refund --db "$RUNNER_TEMP/refund-preview.sqlite3" check ORDER-1042 2400 --candidate-limit-cents 2000
+          .wheel-venv/bin/python examples/evaluate_refunds.py --candidate-limit-cents 2000
           .wheel-venv/bin/python -m pip install "${WHEEL}[enterprise]"
           .wheel-venv/bin/python -m pip check
-          .wheel-venv/bin/agent-roi --version
           .wheel-venv/bin/agent-roi-control-plane --version
           .wheel-venv/bin/agent-roi-db --help >/dev/null
           .wheel-venv/bin/agent-roi-outbox --help >/dev/null
+      - name: Install sdist in clean environment
+        run: |
+          python -m venv .sdist-venv
+          SDIST="$(find dist -name '*.tar.gz' -print -quit)"
+          .sdist-venv/bin/python -m pip install "$SDIST"
+          .sdist-venv/bin/python -m pip check
+          VERSION="${SDIST#dist/agent_roi-}"
+          .sdist-venv/bin/python scripts/smoke_distribution.py --version "${VERSION%.tar.gz}"
       - name: Upload distributions
         uses: actions/upload-artifact@v7
         with:
           name: python-distributions
           path: dist/*
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-checksums
+          path: release-output/SHA256SUMS.txt
+          if-no-files-found: error
+
+  action-integrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: agentroi
+          POSTGRES_PASSWORD: local-ci-only
+          POSTGRES_DB: agentroi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install -e ".[mcp,openai-agents,langgraph,postgres]"
+      - name: Validate live integrations
+        run: |
+          python - <<'PY'
+          import unittest
+
+          tests = unittest.defaultTestLoader.discover("tests", pattern="test_action_outcomes.py")
+          result = unittest.TextTestRunner(verbosity=2).run(tests)
+          if not result.testsRun or not result.wasSuccessful() or result.skipped:
+              raise SystemExit("Integration job requires all action outcome tests to run and pass")
+          PY
+        env:
+          AGENT_ROI_TEST_POSTGRES_DSN: postgresql://agentroi:local-ci-only@localhost:5432/agentroi

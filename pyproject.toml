@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-roi"
-version = "2.0.1"
-description = "Enterprise policy, identity, approval, audit, observability, adapters, and realized-ROI controls for agentic workflows"
+version = "2.1.0"
+description = "Diagnose agent release readiness and track governed tool outcomes and costs"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -13,7 +13,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Tarek" }]
 dependencies = ["PyYAML>=6.0,<7"]
 classifiers = [
-  "Development Status :: 5 - Production/Stable",
+  "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.10",
@@ -24,6 +24,9 @@ classifiers = [
 
 [project.optional-dependencies]
 identity = ["PyJWT[crypto]>=2.8,<3"]
+mcp = ["mcp>=1.12,<2"]
+openai-agents = ["openai-agents>=0.2,<2"]
+langgraph = ["langgraph>=1,<2"]
 control-plane = [
   "fastapi>=0.110,<1",
   "uvicorn>=0.29,<1",
@@ -64,12 +67,14 @@ dev = [
   "opentelemetry-exporter-otlp-proto-http>=1.24,<2",
   "pytest-asyncio>=1.0,<2",
   "httpx2>=2.7,<3",
+  "jsonschema>=4.22,<5",
   "twine>=5,<7",
   "tomli>=2,<3; python_version < '3.11'",
 ]
 
 [project.scripts]
 agent-roi = "agent_roi.cli.sentinel:main"
+agent-roi-mcp = "agent_roi.cli.mcp:main"
 agent-roi-control-plane = "agent_roi.cli.control_plane:main"
 agent-roi-db = "agent_roi.cli.database:main"
 agent-roi-outbox = "agent_roi.cli.outbox:main"
@@ -78,7 +83,7 @@ agent-roi-outbox = "agent_roi.cli.outbox:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-agent_roi = ["policies/*.yaml", "migrations/postgres/*.sql", "py.typed"]
+agent_roi = ["policies/*.yaml", "migrations/postgres/*.sql", "schemas/*.json", "py.typed"]
 
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"

@@ -13,6 +13,7 @@ from typing import Any, Callable, Dict, Iterable, Iterator, Optional, Tuple, cas
 from .context import SentinelContext
 from agent_roi._serialization import digest_value
 from .tools import ApprovalCallback, HumanApprovalRequired, ToolRegistry
+from ..control.action import ActionPolicy
 from ..control.guardrails import Guardrails
 from ..control.decision import DecisionPolicy, ConfidenceInputs, DecisionOutcome
 from ..audit.event import AuditEvent
@@ -88,6 +89,8 @@ class SentinelRunner:
         event_sinks: Optional[Iterable[EventSink]] = None,
         fail_on_event_sink_error: bool = False,
         event_source: str = "",
+        action_policy: Optional[ActionPolicy] = None,
+        action_policy_version: str = "",
     ) -> None:
         self.name = name
         self.guardrails = guardrails or Guardrails()
@@ -100,6 +103,9 @@ class SentinelRunner:
         self.metadata = dict(metadata or {})
         self.tool_registry = tool_registry.freeze() if tool_registry is not None else None
         self.approval_callback = approval_callback
+        if action_policy is not None and not action_policy_version.strip():
+            raise ValueError("An action policy requires a version")
+        self.action_policy = action_policy
         self.capture_input = bool(capture_input)
         self.capture_output = bool(capture_output)
         self.redacted_keys = frozenset(redacted_keys or DEFAULT_REDACTED_KEYS)
@@ -140,6 +146,7 @@ class SentinelRunner:
                 "registered_tools": (
                     self.tool_registry.manifest() if self.tool_registry is not None else []
                 ),
+                **({"action_policy_version": action_policy_version} if action_policy is not None else {}),
             }
         )
 
@@ -215,6 +222,7 @@ class SentinelRunner:
             guardrails=self.guardrails,
             tool_registry=self.tool_registry,
             approval_callback=self.approval_callback,
+            action_policy=self.action_policy,
             audit_emitter=emitter,
             policy_digest=self.policy_digest,
             principal=self.principal,

@@ -25,6 +25,7 @@ dist/
 *.sqlite3
 *.db
 *.jsonl
+!examples/refund_cases.jsonl
 artifacts/
 agent-roi-data/
 

@@ -2,7 +2,7 @@
 
 ## Supported release
 
-Security fixes are maintained for the latest major release. Version 2.0.0 is the supported release represented by this source package.
+Security fixes are maintained for the latest major release.
 
 ## Trust boundary
 

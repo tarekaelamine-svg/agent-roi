@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_release_workflows_are_present_and_parse() -> None:
     workflows = ROOT / ".github" / "workflows"
-    expected = {"ci.yml", "testpypi.yml", "release.yml", "container.yml", "codeql.yml"}
+    expected = {"ci.yml", "release.yml", "container.yml", "codeql.yml"}
     assert expected <= {path.name for path in workflows.glob("*.yml")}
     for path in workflows.glob("*.yml"):
         parsed = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -24,6 +24,37 @@ def test_release_workflows_are_present_and_parse() -> None:
     container = (workflows / "container.yml").read_text()
     assert "actions/attest@v4" in container
     assert "sbom: true" in container
+
+
+def test_pypi_release_promotes_only_staged_distributions() -> None:
+    workflows = ROOT / ".github" / "workflows"
+    ci = yaml.load((workflows / "ci.yml").read_text(), Loader=yaml.BaseLoader)
+    release = yaml.load((workflows / "release.yml").read_text(), Loader=yaml.BaseLoader)
+    container = yaml.load((workflows / "container.yml").read_text(), Loader=yaml.BaseLoader)
+
+    assert "workflow_call" in ci["on"]
+    assert ci["jobs"]["build"]["needs"] == ["test", "action-integrations"]
+    jobs = release["jobs"]
+    assert jobs["validate"]["uses"] == "./.github/workflows/ci.yml"
+    assert jobs["publish-testpypi"]["needs"] == "validate"
+    assert jobs["verify-testpypi"]["needs"] == "publish-testpypi"
+    assert jobs["publish-pypi"]["needs"] == "verify-testpypi"
+    assert jobs["verify-pypi"]["needs"] == "publish-pypi"
+    assert jobs["github-release"]["needs"] == "verify-pypi"
+    for publisher, environment in (("publish-testpypi", "testpypi"), ("publish-pypi", "pypi")):
+        job = jobs[publisher]
+        assert job["environment"]["name"] == environment
+        assert job["permissions"]["id-token"] == "write"
+        assert job["steps"][0]["with"]["name"] == "python-distributions"
+        assert job["steps"][1]["with"]["name"] == "release-checksums"
+    guard = jobs["publish-pypi"]["steps"][-2]
+    assert guard["name"] == "Require a production reviewer"
+    assert "required_reviewers" in guard["run"]
+    assert '[[ "$reviewers" != true ]]' in guard["run"]
+    assert "exit 1" in guard["run"]
+    assert jobs["publish-pypi"]["steps"][-1]["uses"] == "pypa/gh-action-pypi-publish@release/v1"
+    assert set(container["on"]) == {"workflow_dispatch"}
+    assert not (workflows / "testpypi.yml").exists()
 
 
 def test_helm_chart_supports_immutable_images_and_production_controls() -> None:
@@ -63,4 +94,5 @@ def test_vscode_release_assets_and_runbook_are_packaged() -> None:
     runbook = (ROOT / "docs" / "VS_CODE_PRODUCTION_RELEASE.md").read_text()
     assert "Trusted Publishing" in runbook
     assert "helm upgrade --install" in runbook
-    assert "v2.0.1" in runbook
+    assert "verify-testpypi" in runbook
+    assert 'git push origin "refs/tags/v$version"' in runbook
