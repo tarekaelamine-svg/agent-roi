@@ -78,6 +78,7 @@ jobs:
       name: pypi
       url: https://pypi.org/project/agent-roi/
     permissions:
+      actions: read
       id-token: write
     steps:
       - uses: actions/download-artifact@v7
@@ -90,6 +91,16 @@ jobs:
       - name: Verify distribution hashes
         working-directory: dist
         run: sha256sum --strict -c ../SHA256SUMS.txt
+      - name: Require a production reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/pypi" \
+            --jq 'any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length) > 0)')
+          if [[ "$reviewers" != true ]]; then
+            echo "::error::Configure at least one required reviewer on the pypi environment."
+            exit 1
+          fi
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   verify-pypi:

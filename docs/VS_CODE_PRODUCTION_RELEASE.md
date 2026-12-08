@@ -1,21 +1,51 @@
-# Release Agent-ROI from Visual Studio Code
+# Agent-ROI release workbook for VS Code
+
+Open the `release-worktree-2.1.0` folder in VS Code. This workbook takes the prepared branch through the local checks, a GitHub pull request, TestPyPI, and PyPI. Use Git, Python 3.13, GitHub CLI, and project access on both package indexes. If you opened the extracted archive instead, switch to the [existing GitHub repository checkout](https://github.com/tarekaelamine-svg/agent-roi).
+
+Use **Terminal → Run Task** to run these checks and **Open Preview** to keep this workbook beside the terminal. [VS Code Tasks](https://code.visualstudio.com/docs/debugtest/tasks)
+
+| VS Code task | Result |
+| --- | --- |
+| Agent-ROI: Git status | Current branch and any uncommitted changes |
+| Agent-ROI: Full production validation | Coverage, build, strict Twine, clean installs, JUnit and SHA-256 |
+| Agent-ROI: GitHub sign-in status | Account available to the VS Code terminal |
+| Agent-ROI: List tagged release runs | GitHub Actions run IDs for staging and publication |
+
+| Record for this release | Fill in as each step completes |
+| --- | --- |
+| Version and PR | 2.1.0 · |
+| Reviewed merge commit and tag | |
+| CI run and TestPyPI job | |
+| Wheel and sdist SHA-256 | |
+| PyPI reviewer and public links | |
 
 ## Publish the Python package
 
-Use Git, Python 3.13, GitHub maintainer access, and an account with project access on PyPI and TestPyPI. Open a clone of the existing [Agent-ROI repository](https://github.com/tarekaelamine-svg/agent-roi) in VS Code. Start from the release branch and keep local credentials and build artifacts out of commits.
-
 ### 1. Prepare and review the release branch
 
-- Keep the package, runtime fallback, both Helm version fields, and changelog in sync.
-- From the clone, run `.\scripts\prepare_release.ps1`. The **Agent-ROI: Full production validation** task in VS Code runs the same script. It runs tests with the 98% coverage gate, builds both distributions and records their local checksums.
-- Open a PR and wait for CI. Verify Python 3.10–3.13, CodeQL, the integration job with PostgreSQL, MCP, LangGraph and the OpenAI Agents SDK, and clean installs from wheel and sdist.
+- Keep the package, runtime fallback, both Helm version fields, and changelog in sync. Commit the intended changes before running the production validation task.
+- Run **Agent-ROI: Full production validation**. From the terminal the equivalent is `.\scripts\prepare_release.ps1 -RequireCleanGit`. The task creates a virtual environment as needed, enforces 98% coverage, and smoke-tests the wheel and sdist in fresh environments. Review `release-output/readiness-junit.xml` and `release-output/SHA256SUMS.txt`.
+- To select a Python installation when creating the virtual environment, pass its path with `-PythonExe`. To reuse a dedicated test environment, pass its directory with `-VenvPath`.
+
+Check `gh auth status` in the same terminal that will push the branch. Run `gh auth login --hostname github.com --web` there if needed. Then open the PR.
+
+```powershell
+gh auth setup-git
+git status --short --branch
+git diff --stat origin/main...HEAD
+git push -u origin release/2.1.0
+gh pr create --base main --head release/2.1.0 --title "Prepare Agent-ROI 2.1.0" --fill
+gh pr checks --watch
+```
+
+- Check Python 3.10–3.13, CodeQL, the integration job with PostgreSQL, MCP, LangGraph and the OpenAI Agents SDK, and both distribution installs. On Windows, the Unix timer tests still need Linux CI. The live PostgreSQL test needs the CI service or a disposable local database.
 - Merge and record the precise Git commit you intend to tag. Check that the release version is available on both indexes and the tag is available on GitHub.
 
 ### 2. Confirm publishing settings before tagging
 
 Set Trusted Publishing on both indexes for GitHub owner `tarekaelamine-svg`, repository `agent-roi`, and workflow `release.yml`. Use the `testpypi` environment on TestPyPI and `pypi` on PyPI. The previous TestPyPI publisher for `testpypi.yml` needs a new mapping. [Trusted Publisher setup](https://docs.pypi.org/trusted-publishers/adding-a-publisher/)
 
-In GitHub **Settings → Environments**, require a reviewer for `pypi` and restrict deployment to release tags. Confirm a reviewer can approve the release under the configured self-review rules. Protect release tags and keep `main` protected. Use a separate `production` environment with its own review rules for the container workflow. [GitHub environment protection](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
+In GitHub **Settings → Environments**, open `pypi`, add an eligible **Required reviewer**, and restrict deployment to release tags. Confirm that the reviewer can approve under the configured self-review rules. The production upload job fails if this reviewer rule is absent. Protect release tags and keep `main` protected. Use a separate `production` environment with its own review rules for the container workflow. [GitHub environment protection](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
 
 ### 3. Tag the reviewed commit
 
@@ -25,6 +55,7 @@ Run the following on the intended version after the workflow and environment set
 $version = '2.1.0'
 $releaseSha = 'PASTE_REVIEWED_MERGE_SHA'
 git fetch origin
+git ls-remote --tags origin "refs/tags/v$version"
 git show --no-patch $releaseSha
 git merge-base --is-ancestor $releaseSha origin/main
 git tag -a "v$version" $releaseSha -m "Agent-ROI $version"
@@ -32,6 +63,15 @@ git push origin "refs/tags/v$version"
 ```
 
 The Python workflow reruns validation on the tag, builds and hashes the two distributions, uploads them to TestPyPI, then verifies their hashes and clean installs in `verify-testpypi`. Confirm that job passed and that the run SHA matches your reviewed commit. Approve the `pypi` job in GitHub Actions. The job checks the hashes again and publishes the original distributions.
+
+Run **Agent-ROI: List tagged release runs** and use `gh run watch RUN_ID --exit-status` to follow the selected run. The reviewer can open the run on GitHub and select **Review deployments**. Use failed-job logs to diagnose a blocked run.
+
+| Blocker | What to check |
+| --- | --- |
+| TestPyPI Trusted Publishing fails | Confirm the owner, repository, `release.yml` filename, and `testpypi` environment on TestPyPI |
+| Staged hashes or install checks fail | Check the tagged run's original artifacts and the logs from `verify-testpypi` |
+| Public PyPI job fails its reviewer check | Add an eligible reviewer to the GitHub `pypi` environment before resuming the job |
+| An index rejects an existing filename | Compare its hash to the built file. Use a fresh version if the contents need to change |
 
 ### 4. Verify public availability
 

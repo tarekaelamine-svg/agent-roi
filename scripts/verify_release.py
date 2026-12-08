@@ -10,10 +10,10 @@ import importlib.util
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tarfile
+from tempfile import TemporaryDirectory
 try:
     import tomllib
 except ModuleNotFoundError:  # Python 3.10 compatibility
@@ -185,26 +185,36 @@ def write_checksums(files: list[Path]) -> Path:
     return checksum_file
 
 
-def build_distributions() -> None:
+def build_distributions(dist_dir: Path) -> None:
     if importlib.util.find_spec("build") is not None:
-        run(sys.executable, "-m", "build")
+        run(sys.executable, "-m", "build", "--outdir", str(dist_dir))
         return
     print("The optional build frontend is unavailable; using the declared setuptools PEP 517 backend.")
     run(
         sys.executable,
         "-c",
-        "from setuptools.build_meta import build_wheel, build_sdist; "
-        "build_wheel('dist'); build_sdist('dist')",
+        "import sys; from setuptools.build_meta import build_wheel, build_sdist; "
+        "build_wheel(sys.argv[1]); build_sdist(sys.argv[1])",
+        str(dist_dir),
     )
 
 
-def check_distributions() -> None:
+def check_distributions(files: list[Path]) -> None:
     if importlib.util.find_spec("twine") is not None:
-        # Avoid shell glob behavior differences by passsing the actual files.
-        files = sorted(str(path) for path in (ROOT / "dist").iterdir() if path.is_file())
-        run(sys.executable, "-m", "twine", "check", *files)
+        run(sys.executable, "-m", "twine", "check", "--strict", *(str(path) for path in files))
     else:
         print("Twine is unavailable; internal wheel/sdist metadata validation will be used.")
+
+
+def smoke_distributions(files: list[Path], version: str) -> None:
+    with TemporaryDirectory(prefix="agent-roi-install-") as directory:
+        for index, distribution in enumerate(files):
+            environment = Path(directory) / f"venv-{index}"
+            python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+            run(sys.executable, "-m", "venv", str(environment))
+            run(str(python), "-m", "pip", "install", str(distribution))
+            run(str(python), "-m", "pip", "check")
+            run(str(python), "scripts/smoke_distribution.py", "--version", version)
 
 
 def require_clean_git() -> None:
@@ -242,14 +252,16 @@ def main() -> int:
             "--cov-branch",
             "--cov-report=term-missing",
             "--cov-fail-under=98",
+            "--junitxml=release-output/readiness-junit.xml",
         )
-        shutil.rmtree(dist_dir, ignore_errors=True)
-        build_distributions()
-        check_distributions()
+        build_distributions(dist_dir)
 
     files: list[Path] = []
-    if dist_dir.exists():
+    if args.full or dist_dir.exists():
         files = verify_dist(dist_dir, version)
+        if args.full:
+            check_distributions(files)
+            smoke_distributions(files, version)
         checksum = write_checksums(files)
         print(f"Checksums: {checksum.relative_to(ROOT)}")
 

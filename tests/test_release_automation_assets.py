@@ -47,6 +47,12 @@ def test_pypi_release_promotes_only_staged_distributions() -> None:
         assert job["permissions"]["id-token"] == "write"
         assert job["steps"][0]["with"]["name"] == "python-distributions"
         assert job["steps"][1]["with"]["name"] == "release-checksums"
+    guard = jobs["publish-pypi"]["steps"][-2]
+    assert guard["name"] == "Require a production reviewer"
+    assert "required_reviewers" in guard["run"]
+    assert '[[ "$reviewers" != true ]]' in guard["run"]
+    assert "exit 1" in guard["run"]
+    assert jobs["publish-pypi"]["steps"][-1]["uses"] == "pypa/gh-action-pypi-publish@release/v1"
     assert set(container["on"]) == {"workflow_dispatch"}
     assert not (workflows / "testpypi.yml").exists()
 
